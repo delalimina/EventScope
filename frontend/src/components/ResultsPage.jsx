@@ -6,8 +6,9 @@ const ResultsPage = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [searchData, setSearchData] = useState(null);
   const [savedEvents, setSavedEvents] = useState([]);
+  const [results, setResults] = useState([]);
 
-  // Dummy results data
+  // Dummy results data (fallback)
   const dummyResults = [
     {
       id: 1,
@@ -80,10 +81,21 @@ const ResultsPage = () => {
       setSavedEvents(JSON.parse(storedSaved));
     }
 
-    // Simulate loading for 4 seconds
+    // Get results from session storage
+    const storedResults = sessionStorage.getItem('eventscope-results');
+    if (storedResults) {
+      try {
+        const parsedResults = JSON.parse(storedResults);
+        setResults(parsedResults);
+      } catch (e) {
+        console.error('Error parsing results:', e);
+      }
+    }
+
+    // Simulate loading for 1 second
     const timer = setTimeout(() => {
       setIsLoading(false);
-    }, 4000);
+    }, 1000);
 
     return () => clearTimeout(timer);
   }, []);
@@ -112,6 +124,22 @@ const ResultsPage = () => {
     sessionStorage.setItem('eventscope-saved', JSON.stringify(newSavedEvents));
   };
 
+  // Use API results or fallback to dummy
+  const displayResults = results.length > 0 ? results : dummyResults;
+
+  // Transform API results to match display format if needed
+  const normalizedEvents = displayResults.map(event => ({
+    id: event.id || event.id || Math.random(),
+    name: event.name || event.title || 'Untitled Event',
+    type: event.type || event.event_type || 'online',
+    description: event.description || event.description || '',
+    link: event.link || event.url || '#',
+    platform: event.platform || event.source_platform || searchData?.platform || 'linkedin',
+    startTime: event.start_time,
+    endTime: event.end_time,
+    duration: event.duration_minutes
+  }));
+
   if (isLoading) {
     return (
       <div className="loading-container">
@@ -138,10 +166,15 @@ const ResultsPage = () => {
             to {new Date(searchData.endDate).toLocaleDateString()}
           </p>
         )}
+        {normalizedEvents.length === 0 && (
+          <p style={{ color: '#666', fontSize: '16px' }}>
+            No events found for your search criteria.
+          </p>
+        )}
       </div>
 
       <div className="results-grid">
-        {dummyResults.map(event => (
+        {normalizedEvents.map(event => (
           <div key={event.id} className="event-card">
             <div className="event-header">
               <div className="platform-icon">
@@ -172,6 +205,7 @@ const ResultsPage = () => {
                 target="_blank"
                 rel="noopener noreferrer"
                 className="go-to-link"
+                title="Go to event"
               >
                 <FiExternalLink />
                 Go to Link

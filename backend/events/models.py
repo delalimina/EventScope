@@ -64,3 +64,29 @@ class SearchHistory(models.Model):
     
     def __str__(self):
         return f"Search: {self.keywords} on {self.platform}"
+
+
+class SearchJob(models.Model):
+    """Model to track asynchronous search jobs"""
+    JOB_STATUS_CHOICES = [
+        ('pending', 'Pending'),
+        ('running', 'Running'),
+        ('completed', 'Completed'),
+        ('failed', 'Failed'),
+    ]
+    
+    job_id = models.CharField(max_length=100, unique=True)
+    status = models.CharField(max_length=20, choices=JOB_STATUS_CHOICES, default='pending')
+    platform = models.CharField(max_length=20, choices=Event.PLATFORM_CHOICES)
+    keywords = models.CharField(max_length=500)
+    filters = models.JSONField(default=dict, null=True, blank=True)
+    results = models.JSONField(default=list, null=True, blank=True)
+    error_message = models.TextField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    
+    class Meta:
+        ordering = ['-created_at']
+    
+    def __str__(self):
+        return f"Job {self.job_id} - {self.status}"

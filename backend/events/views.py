@@ -1,14 +1,17 @@
+import uuid
+import threading
 from rest_framework import generics, status, permissions
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 from django.contrib.auth.models import User
 from django.db.models import Q
 from datetime import datetime
-from .models import Event, SavedEvent, SearchHistory
+from .models import Event, SavedEvent, SearchHistory, SearchJob
 from .serializers import (
     EventSerializer, SavedEventSerializer, 
-    SearchHistorySerializer, EventSearchSerializer
+    SearchHistorySerializer, EventSearchSerializer, SearchJobSerializer
 )
+from .scrapers import scrape_linkedin_events
 
 
 class EventListCreateView(generics.ListCreateAPIView):
@@ -28,51 +31,123 @@ class EventDetailView(generics.RetrieveUpdateDestroyAPIView):
 @api_view(['POST'])
 @permission_classes([permissions.AllowAny])
 def search_events(request):
-    """Search for events based on criteria"""
+    """
+    Search for events based on criteria with LinkedIn scraping support
+    
+    Request body:
+    {
+        "keyword": "child vaccination",
+        "platform": "linkedin",
+        "start_date": "2025-10-01T00:00:00Z",
+        "end_date": "2025-10-31T23:59:59Z",
+        "min_duration_minutes": 30,
+        "max_duration_minutes": 180,
+        "filters": {"location": "Accra"}
+    }
+    
+    Response:
+    {
+        "status": "ok",
+        "platform": "linkedin",
+        "results": [...]
+    }
+    """
     serializer = EventSearchSerializer(data=request.data)
     
-    if serializer.is_valid():
-        data = serializer.validated_data
-        keywords = data['keywords']
-        platform = data['platform']
-        start_date = data['start_date']
-        end_date = data['end_date']
-        
-        # Save search history (optional - for anonymous users)
-        if request.user.is_authenticated:
-            SearchHistory.objects.create(
-                user=request.user,
-                keywords=keywords,
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    
+    data = serializer.validated_data
+    keyword = data.get('keyword') or data.get('keywords')
+    platform = data['platform']
+    start_date = data.get('start_date')
+    end_date = data.get('end_date')
+    min_duration = data.get('min_duration_minutes')
+    max_duration = data.get('max_duration_minutes')
+    filters = data.get('filters', {})
+    
+    # Save search history
+    if request.user.is_authenticated:
+        SearchHistory.objects.create(
+            user=request.user,
+            keywords=keyword,
+            platform=platform,
+            start_date=start_date or datetime.now(),
+            end_date=end_date or datetime.now()
+        )
+    
+    # For LinkedIn: Use the scraper
+    if platform == 'linkedin':
+        try:
+            # Scrape LinkedIn events
+            events = scrape_linkedin_events(
+                keyword=keyword,
                 platform=platform,
-                start_date=start_date,
-                end_date=end_date
+                start_date=start_date.isoformat() if start_date else None,
+                end_date=end_date.isoformat() if end_date else None,
+                min_duration_minutes=min_duration,
+                max_duration_minutes=max_duration,
+                filters=filters
+            )
+            
+            if not events:
+                # Return empty results with message
+                return Response({
+                    'status': 'ok',
+                    'platform': platform,
+                    'results': [],
+                    'message': 'No events found for your search criteria'
+                })
+            
+            return Response({
+                'status': 'ok',
+                'platform': platform,
+                'results': events
+            })
+            
+        except Exception as e:
+            # Log the error and return mock data as fallback
+            print(f"Scraping error: {e}")
+            mock_events = get_dummy_events(platform, keyword, start_date or datetime.now(), end_date or datetime.now())
+            return Response({
+                'status': 'ok',
+                'platform': platform,
+                'results': mock_events,
+                'message': 'Using sample results (scraper unavailable)'
+            })
+    
+    # For other platforms or database search
+    else:
+        # Search in database
+        if start_date and end_date:
+            events = Event.objects.filter(
+                Q(keywords__icontains=keyword) | Q(name__icontains=keyword) | Q(description__icontains=keyword),
+                platform=platform,
+                start_date__gte=start_date,
+                end_date__lte=end_date
+            )
+        else:
+            events = Event.objects.filter(
+                Q(keywords__icontains=keyword) | Q(name__icontains=keyword) | Q(description__icontains=keyword),
+                platform=platform
             )
         
-        # Search for events
-        events = Event.objects.filter(
-            Q(keywords__icontains=keywords) | Q(name__icontains=keywords) | Q(description__icontains=keywords),
-            platform=platform,
-            start_date__gte=start_date,
-            end_date__lte=end_date
-        )
-        
-        # For demo purposes, if no events found, return dummy data
+        # Return dummy data if no events found
         if not events.exists():
-            # Return dummy events that match the search criteria
-            dummy_events = get_dummy_events(platform, keywords, start_date, end_date)
+            dummy_events = get_dummy_events(platform, keyword, start_date or datetime.now(), end_date or datetime.now())
             return Response({
+                'status': 'ok',
+                'platform': platform,
                 'results': dummy_events,
-                'count': len(dummy_events),
                 'message': 'Showing sample results for demonstration'
             })
         
         event_serializer = EventSerializer(events, many=True)
         return Response({
-            'results': event_serializer.data,
-            'count': events.count()
+            'status': 'ok',
+            'platform': platform,
+            'results': event_serializer.data
         })
-    
-    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
 class SavedEventListView(generics.ListAPIView):
@@ -129,6 +204,83 @@ class SearchHistoryListView(generics.ListAPIView):
     
     def get_queryset(self):
         return SearchHistory.objects.filter(user=self.request.user)
+
+
+@api_view(['GET'])
+@permission_classes([permissions.AllowAny])
+def get_search_job(request, job_id):
+    """Get the status and results of a search job"""
+    try:
+        job = SearchJob.objects.get(job_id=job_id)
+        serializer = SearchJobSerializer(job)
+        return Response(serializer.data)
+    except SearchJob.DoesNotExist:
+        return Response(
+            {'error': 'Job not found'}, 
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+
+@api_view(['POST'])
+@permission_classes([permissions.AllowAny])
+def create_search_job(request):
+    """Create an asynchronous search job"""
+    serializer = EventSearchSerializer(data=request.data)
+    
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    
+    data = serializer.validated_data
+    keyword = data.get('keyword') or data.get('keywords')
+    platform = data['platform']
+    
+    # Create job
+    job_id = str(uuid.uuid4())
+    job = SearchJob.objects.create(
+        job_id=job_id,
+        status='pending',
+        platform=platform,
+        keywords=keyword,
+        filters=data.get('filters', {})
+    )
+    
+    # Start async job processing
+    def process_job():
+        job.status = 'running'
+        job.save()
+        
+        try:
+            events = scrape_linkedin_events(
+                keyword=keyword,
+                platform=platform,
+                start_date=data.get('start_date').isoformat() if data.get('start_date') else None,
+                end_date=data.get('end_date').isoformat() if data.get('end_date') else None,
+                min_duration_minutes=data.get('min_duration_minutes'),
+                max_duration_minutes=data.get('max_duration_minutes'),
+                filters=data.get('filters', {})
+            )
+            
+            job.status = 'completed'
+            job.results = events
+            job.completed_at = datetime.now()
+            job.save()
+            
+        except Exception as e:
+            job.status = 'failed'
+            job.error_message = str(e)
+            job.completed_at = datetime.now()
+            job.save()
+    
+    # Start thread
+    thread = threading.Thread(target=process_job)
+    thread.daemon = True
+    thread.start()
+    
+    return Response({
+        'status': 'accepted',
+        'job_id': job_id,
+        'message': 'Search job started'
+    }, status=status.HTTP_202_ACCEPTED)
 
 
 def get_dummy_events(platform, keywords, start_date, end_date):

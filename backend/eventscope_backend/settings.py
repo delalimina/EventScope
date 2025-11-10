@@ -150,3 +150,8 @@ CORS_ALLOW_CREDENTIALS = True
 
 # Allow localhost for development
 ALLOWED_HOSTS = ['localhost', '127.0.0.1', '0.0.0.0']
+
+# LinkedIn Scraping Configuration
+LINKEDIN_SCRAPER_TIMEOUT = 15  # seconds
+LINKEDIN_SCRAPER_HEADLESS = True  # Run Chrome in headless mode
+LINKEDIN_SCRAPER_MAX_RESULTS = 50  # Maximum number of events to return (increased to show more)

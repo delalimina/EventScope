@@ -11,4 +11,7 @@ urlpatterns = [
     path('save/', views.save_event, name='save-event'),
     path('unsave/<int:event_id>/', views.unsave_event, name='unsave-event'),
     path('search-history/', views.SearchHistoryListView.as_view(), name='search-history'),
+    # Async job endpoints
+    path('search/job/', views.create_search_job, name='create-search-job'),
+    path('search/job/<str:job_id>/', views.get_search_job, name='get-search-job'),
 ]

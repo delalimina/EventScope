@@ -175,12 +175,64 @@ The React application will be available at `http://localhost:5173/`
 
 The Django backend provides the following REST API endpoints:
 
+#### Search Events
 - `GET /api/events/` - List all events
-- `POST /api/events/search/` - Search events with filters
-- `POST /api/events/live-scrape/` - Perform live event scraping
+- `POST /api/events/search/` - Search events with filters (including LinkedIn)
+- `POST /api/events/search/job/` - Create async search job
+- `GET /api/events/search/job/<job_id>/` - Get async job status and results
 - `GET /api/events/saved/` - Get user's saved events
 - `POST /api/events/save/` - Save an event
 - `DELETE /api/events/unsave/{id}/` - Remove saved event
+
+#### LinkedIn Search Example
+
+**Request:**
+```bash
+POST /api/events/search/
+Content-Type: application/json
+
+{
+  "keyword": "health vaccination",
+  "platform": "linkedin",
+  "start_date": "2025-02-01T00:00:00Z",
+  "end_date": "2025-03-01T23:59:59Z",
+  "min_duration_minutes": 30,
+  "max_duration_minutes": 180,
+  "filters": {
+    "location": "Accra"
+  }
+}
+```
+
+**Response:**
+```json
+{
+  "status": "ok",
+  "platform": "linkedin",
+  "results": [
+    {
+      "id": "linkedin-12345",
+      "title": "Free Community Health Screening",
+      "description": "Join us for free health checks...",
+      "start_time": "2025-02-15T09:00:00Z",
+      "end_time": "2025-02-15T12:00:00Z",
+      "duration_minutes": 180,
+      "url": "https://www.linkedin.com/events/12345",
+      "source_platform": "linkedin",
+      "location": "Accra, Ghana",
+      "raw_metadata": {}
+    }
+  ]
+}
+```
+
+**Error Response:**
+```json
+{
+  "status": "error",
+  "message": "LinkedIn scraping failed - try again later"
+}
+```
 
 ## Development Notes
 
@@ -221,16 +273,77 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 1. **Chrome Driver Issues:**
    - Ensure Chrome browser is installed
    - WebDriver will be automatically downloaded by webdriver-manager
+   - If you encounter driver issues, install ChromeDriver manually and add to PATH
 
 2. **CORS Errors:**
    - Verify that CORS is properly configured in Django settings
-   - Check that frontend is running on `http://localhost:5173`
+   - Ensure frontend origin (localhost:5173 or localhost:3000) is in ALLOWED_ORIGINS
 
-3. **Database Issues:**
+3. **LinkedIn Scraping Issues:**
+   - LinkedIn may require authentication or may block scraping attempts
+   - The system falls back to mock data if scraping fails
+   - For production, consider using LinkedIn API or approved integrations
+
+4. **Rate Limiting:**
+   - LinkedIn may rate limit scraping requests
+   - Implement delays between requests
+   - Consider using async job queues (Celery/RQ) for production
+
+## Deployment Notes
+
+### Environment Variables
+Create a `.env` file in the backend directory:
+```bash
+SECRET_KEY=your-secret-key-here
+DEBUG=True
+ALLOWED_HOSTS=localhost,127.0.0.1
+DATABASE_URL=sqlite:///db.sqlite3
+```
+
+### Production Considerations
+
+1. **Use a proper database (PostgreSQL recommended):**
+   ```python
+   DATABASES = {
+       'default': {
+           'ENGINE': 'django.db.backends.postgresql',
+           'NAME': 'eventscope',
+           'USER': 'user',
+           'PASSWORD': 'password',
+           'HOST': 'localhost',
+           'PORT': '5432',
+       }
+   }
+   ```
+
+2. **Use a job queue for async scraping (Celery recommended):**
+   ```python
+   # Install celery and redis
+   pip install celery redis
+   
+   # Configure in settings.py
+   CELERY_BROKER_URL = 'redis://localhost:6379'
+   CELERY_RESULT_BACKEND = 'redis://localhost:6379'
+   ```
+
+3. **Security:**
+   - Change SECRET_KEY for production
+   - Set DEBUG=False
+   - Configure proper ALLOWED_HOSTS
+   - Use HTTPS for API endpoints
+   - Implement rate limiting on scrapers
+
+4. **LinkedIn Scraping:**
+   - Respect LinkedIn's Terms of Service
+   - Consider using LinkedIn Marketing API for production
+   - Implement authentication if needed
+   - Add request delays and user-agent rotation
+
+5. **Database Issues:**
    - Run migrations: `python manage.py migrate`
    - Clear database: Delete `db.sqlite3` and run migrations again
 
-4. **Port Conflicts:**
+6. **Port Conflicts:**
    - Backend default: `http://127.0.0.1:8000`
    - Frontend default: `http://localhost:5173`
    - Change ports in respective configuration files if needed
