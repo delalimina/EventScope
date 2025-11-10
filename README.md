@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # EventScope-Utility
 
 A comprehensive event discovery platform that aggregates events from multiple social media platforms, providing users with a centralized interface to search, filter, and save events based on their interests.
@@ -358,3 +359,7 @@ DATABASE_URL=sqlite:///db.sqlite3
 - [ ] Event calendar synchronization
 - [ ] Email notifications
 - [ ] Event analytics and insights 
+=======
+# EventScope
+EventScope is a health-event discovery tool built with Django and Selenium. It lets users search for health events using custom keywords and filters, retrieves real event data directly from LinkedIn, and displays it in a simple, user-friendly interface for easy access to timely opportunities.
+>>>>>>> 5ef28b13360d00cdacef5c70a3c0bac98144e304
